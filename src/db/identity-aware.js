@@ -73,7 +73,8 @@ export function buildSessionUpsertStatement({
          entry_page = CASE WHEN excluded.start_time < sessions.start_time THEN excluded.entry_page ELSE sessions.entry_page END,
          exit_page = CASE WHEN excluded.end_time >= sessions.end_time THEN excluded.exit_page ELSE sessions.exit_page END,
          event_count = sessions.event_count + excluded.event_count,
-         is_bounce = CASE WHEN sessions.event_count + excluded.event_count > 1 THEN 0 ELSE 1 END`,
+         is_bounce = CASE WHEN sessions.event_count + excluded.event_count > 1 THEN 0 ELSE 1 END
+       WHERE sessions.project_id = excluded.project_id`,
     params: [
       session_id,
       ...canonicalUser.params,

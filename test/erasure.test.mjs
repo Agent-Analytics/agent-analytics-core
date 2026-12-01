@@ -485,4 +485,63 @@ describe('eraseSubjectRows', () => {
       [],
     );
   });
+
+  test('hosted erasure deletes a session whose events all resolve to the subject', async () => {
+    const sqlite = open(true);
+    const db = adapter(sqlite);
+    insertEvent(sqlite, {
+      id: 'alice-event',
+      project: 'site-a',
+      user_id: 'stranger',
+      resolved_user_id: 'alice',
+      session_id: 's1',
+    });
+    insertEvent(sqlite, {
+      id: 'bob-event',
+      project: 'site-a',
+      user_id: 'bob',
+      resolved_user_id: 'bob',
+      session_id: 's-bob',
+    });
+    insertSession(sqlite, { session_id: 's1', project: 'site-a', user_id: 'stranger', resolved_user_id: 'alice' });
+    insertSession(sqlite, { session_id: 's-bob', project: 'site-a', user_id: 'bob', resolved_user_id: 'bob' });
+
+    const result = await eraseSubjectRows(db, {
+      project: 'site-a',
+      mode: 'user_ids',
+      userIds: ['alice'],
+      includeHostedIdentity: true,
+    });
+
+    assert.equal(result.counts.events, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM events WHERE session_id = 's1'").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE session_id = 's1'").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT session_id FROM sessions WHERE session_id = 's-bob'").get().session_id, 's-bob');
+  });
+
+  test('erasure deletes a session split across id batches when no events remain', async () => {
+    const sqlite = open(false);
+    const db = adapter(sqlite);
+    const userIds = Array.from({ length: 41 }, (_, index) => `user-${index}`);
+    insertEvent(sqlite, { id: 'e0', project: 'site-a', user_id: 'user-0', session_id: 'split' });
+    insertEvent(sqlite, { id: 'e40', project: 'site-a', user_id: 'user-40', session_id: 'split' });
+    insertEvent(sqlite, { id: 'shared-a', project: 'site-a', user_id: 'user-0', session_id: 'shared' });
+    insertEvent(sqlite, { id: 'shared-bob', project: 'site-a', user_id: 'bob', session_id: 'shared' });
+    insertSession(sqlite, { session_id: 'split', project: 'site-a', user_id: 'user-0' });
+    insertSession(sqlite, { session_id: 'shared', project: 'site-a', user_id: 'user-0' });
+
+    const result = await eraseSubjectRows(db, {
+      project: 'site-a',
+      mode: 'user_ids',
+      userIds,
+    });
+
+    assert.equal(result.counts.events, 3);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM events WHERE session_id = 'split'").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE session_id = 'split'").get().n, 0);
+    assert.equal(sqlite.prepare("SELECT id FROM events WHERE id = 'shared-bob'").get().id, 'shared-bob');
+    assert.equal(sqlite.prepare("SELECT session_id FROM sessions WHERE session_id = 'shared'").get().session_id, 'shared');
+    assert.equal(result.sessionIds.includes('split'), true);
+    assert.equal(result.sessionIds.includes('shared'), false);
+  });
 });

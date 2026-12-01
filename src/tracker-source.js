@@ -132,7 +132,15 @@ export const TRACKER_SOURCE_JS = `(function() {
   var sessionStore = createSafeStorage('sessionStorage');
 
   // --- Client-side disable flag ---
-  if (localStore.getItem('disabled') === 'true') return;
+  // README documents the unscoped key. The scoped key stays for one site.
+  function legacyDisabled() {
+    try {
+      var store = window.localStorage;
+      if (store && typeof store.getItem === 'function' && store.getItem('aa_disabled') === 'true') return true;
+    } catch { /* unscoped opt-out is best effort */ }
+    return false;
+  }
+  if (legacyDisabled() || localStore.getItem('disabled') === 'true') return;
 
   // --- Skip prerendered pages (Chrome Speculation Rules, <link rel="prerender">) ---
   if (document.visibilityState === 'prerender') return;
@@ -987,7 +995,7 @@ export const TRACKER_SOURCE_JS = `(function() {
         .replace(/[A-Z0-9._%+-]+%40[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[redacted]')
         .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[redacted]')
         .replace(/\\b(Bearer\\s+)[A-Za-z0-9._~+/-]{8,}/gi, '$1[redacted]')
-        .replace(/\\b(token|api_key|apikey|key|secret|password|access_token|refresh_token|auth|code)\\s*[:=]\\s*[^\\s&,;]+/gi, '$1=[redacted]')
+        .replace(/(^|[^A-Za-z0-9])((?:[A-Za-z0-9]+_)?(?:access_token|refresh_token|api_key|apikey|password|secret|token|auth|code|key))\\s*["']?\\s*[:=]\\s*["']?[^"'&\\s,;}]+/gi, '$1$2=[redacted]')
         .replace(/\\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b/gi, '[redacted]')
         .replace(/(^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{32,})(?=$|[^A-Za-z0-9_-])/g, '$1[redacted]');
     } catch(_err) {
