@@ -177,6 +177,7 @@ function tokenize(sql) {
       }
       if (!closed) return fail('unterminated identifier');
       const raw = sql.slice(start + 1, i - 1).replaceAll(closer + closer, closer);
+      if ([...raw].some((char) => char.codePointAt(0) > 127)) return fail('unsupported character');
       tokens.push({
         type: 'quoted',
         text: raw,

@@ -141,6 +141,15 @@ describe('validateReadOnlySql', () => {
     assert.equal(validateReadOnlySql('SELECT id FROM events WHERE session_id IN (SELECT session_id FROM sessions)').ok, true);
   });
 
+  test('rejects a quoted identifier whose case fold is not ASCII', () => {
+    const name = `\u0131dentity_map`;
+    assert.match(
+      rejected(`SELECT * FROM (WITH "${name}" AS (SELECT 1 AS marker) SELECT previous_id FROM identity_map)`),
+      /unsupported character/,
+    );
+    assert.equal(validateReadOnlySql('SELECT event FROM events').ok, true);
+  });
+
   test('rejects a bare table inside parentheses in a FROM position', () => {
     const rejectedFrom = [
       'SELECT * FROM (identity_map)',

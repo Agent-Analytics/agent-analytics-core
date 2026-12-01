@@ -306,4 +306,22 @@ describe('project-scoped safe browser storage', () => {
     assert.equal(payload.properties.first_utm_source, 'test');
     assert.equal(payload.properties.session_count, 1);
   });
+
+  test('documented aa_disabled opt-out runs before an id is stored', () => {
+    const local = createStorage({ aa_disabled: 'true' });
+    const env = runTracker({ token: 'aat_dummy', project: 'shop', localStorage: local });
+
+    assert.equal(Object.keys(local._store).some((key) => key.endsWith(':uid')), false);
+    assert.equal(Object.keys(local._store).some((key) => key.endsWith(':fv')), false);
+    assert.equal(env.sends.length, 0);
+    assert.equal(env.context.window.aa.getIdentity().anonymousId, null);
+  });
+
+  test('scoped disabled key still stops the tracker', () => {
+    const local = createStorage({ 'aa:aat_dummy:disabled': 'true' });
+    const env = runTracker({ token: 'aat_dummy', project: 'shop', localStorage: local });
+
+    assert.equal(Object.keys(local._store).filter((key) => key !== 'aa:aat_dummy:disabled').length, 0);
+    assert.equal(env.sends.length, 0);
+  });
 });

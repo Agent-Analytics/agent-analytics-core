@@ -126,7 +126,7 @@ function redactErrorPatterns(value) {
       .replace(/[A-Z0-9._%+-]+%40[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted]')
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted]')
       .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}/gi, '$1[redacted]')
-      .replace(/\b(token|api_key|apikey|key|secret|password|access_token|refresh_token|auth|code)\s*[:=]\s*[^\s&,;]+/gi, '$1=[redacted]')
+      .replace(/(^|[^A-Za-z0-9])((?:[A-Za-z0-9]+_)?(?:access_token|refresh_token|api_key|apikey|password|secret|token|auth|code|key))\s*["']?\s*[:=]\s*["']?[^"'&\s,;}]+/gi, '$1$2=[redacted]')
       .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, '[redacted]')
       .replace(/(^|[\s=:,;"'`])([A-Za-z0-9_-]{32,})(?=$|[\s,;"'`])/g, '$1[redacted]');
   } catch {
@@ -508,6 +508,25 @@ describe('real tracker automatic error redaction', () => {
     assert.doesNotMatch(payload.properties.message, /danny@example\.com|access_token=example_query_token_123456|#frag/);
     assert.match(payload.properties.message, /\[redacted\]/);
     assert.match(payload.properties.message, /https:\/\/api\.example\.com\/callback/);
+  });
+
+  test('redacts compound and JSON credential assignments', () => {
+    const runtime = runTracker({ 'data-track-errors': 'true' });
+    for (const handler of runtime.events.window.error || []) handler({
+      message: 'client_secret=s3cr3tvalue session_token=s3cr3tvalue {"password":"s3cr3tvalue"} token=s3cr3tvalue monkey=kept',
+      filename: 'https://app.example.com/app.js',
+      lineno: 1,
+      colno: 1,
+    });
+
+    const events = flushedEvents(runtime).filter((payload) => payload.event === '$error');
+    assert.equal(events.length, 1);
+    assert.doesNotMatch(events[0].properties.message, /s3cr3tvalue/);
+    assert.match(events[0].properties.message, /client_secret=\[redacted\]/);
+    assert.match(events[0].properties.message, /session_token=\[redacted\]/);
+    assert.match(events[0].properties.message, /password=\[redacted\]/);
+    assert.match(events[0].properties.message, /token=\[redacted\]/);
+    assert.match(events[0].properties.message, /monkey=kept/);
   });
 });
 

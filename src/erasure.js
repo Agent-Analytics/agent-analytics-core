@@ -169,10 +169,9 @@ function insideSql(includeHostedIdentity, marks) {
 }
 
 function outsideSql(includeHostedIdentity, marks) {
-  const resolved = includeHostedIdentity
-    ? ` OR (resolved_user_id IS NOT NULL AND resolved_user_id NOT IN (${marks}))`
-    : '';
-  return `(user_id IS NULL OR user_id NOT IN (${marks})${resolved})`;
+  const userOutside = `(user_id IS NULL OR user_id NOT IN (${marks}))`;
+  if (!includeHostedIdentity) return userOutside;
+  return `(${userOutside} AND (resolved_user_id IS NULL OR resolved_user_id NOT IN (${marks})))`;
 }
 
 function idListParams(batch, includeHostedIdentity) {
@@ -314,6 +313,25 @@ async function deleteSessions(db, project, sessionIds) {
     deleted += changeCount(result, batch.length);
   }
   return deleted;
+}
+
+async function emptyTouchedSessionIds(db, project, sessionIds) {
+  const found = [];
+  for (const batch of batches(uniqueStrings(sessionIds), ERASURE_BATCH_SIZE)) {
+    const rows = await db.queryAll(
+      `SELECT session_id FROM sessions
+        WHERE project_id = ?
+          AND session_id IN (${placeholders(batch.length)})
+          AND NOT EXISTS (
+            SELECT 1 FROM events
+             WHERE events.project_id = sessions.project_id
+               AND events.session_id = sessions.session_id
+          )`,
+      [project, ...batch],
+    );
+    for (const row of rows) found.push(row.session_id);
+  }
+  return found;
 }
 
 async function deleteIdentityMap(db, project, userIds) {
@@ -533,6 +551,10 @@ export async function eraseSubjectRows(db, {
 
   if (expanded.length > 0) {
     counts.events = await deleteEventsForUsers(db, project, expanded, includeHostedIdentity);
+    const emptied = await emptyTouchedSessionIds(db, project, [...exclusiveIds, ...sharedIds]);
+    const emptiedSet = new Set(emptied);
+    sharedIds = sharedIds.filter((id) => !emptiedSet.has(id));
+    exclusiveIds = uniqueStrings([...exclusiveIds, ...emptied]);
     counts.sessions = await deleteSessions(db, project, exclusiveIds);
     await recomputeSharedSessions(db, project, expanded, sharedIds, includeHostedIdentity);
     counts.identity_rows += await deleteIdentityMap(db, project, expanded);
