@@ -64,6 +64,19 @@ The handler returns a standard `Response`. Write operations are deferred so you 
 
 Initialize your database with the included `schema.sql`.
 
+`schema.sql` creates `idx_events_session` as a composite partial index:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_events_session ON events(project_id, session_id) WHERE session_id IS NOT NULL;
+```
+
+Re-running `schema.sql` does not change a database that already has `idx_events_session`. `CREATE INDEX IF NOT EXISTS` keeps the existing index, including the older single-column shape on `events(session_id)`. Self-hosters with that database can apply this idempotent upgrade (a second run drops the index and creates the same one again):
+
+```sql
+DROP INDEX IF EXISTS idx_events_session;
+CREATE INDEX idx_events_session ON events(project_id, session_id) WHERE session_id IS NOT NULL;
+```
+
 ## Read-only SQL and property group-by
 
 `POST /query` group_by accepts the existing fields plus one `properties.<key>`. The key uses `validatePropertyKey` (`^[A-Za-z0-9_]+$`) and is at most 64 characters. An invalid group-by key reports `Invalid property group-by key`. Two `properties.*` entries throw `INVALID_GROUP_BY`. Result rows use the key `properties.<key>`. Missing values group as null. Filter keys stay at the 128 character `validatePropertyKey` limit.
